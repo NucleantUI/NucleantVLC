@@ -13,7 +13,9 @@
 #                binary target that SwiftPM downloads. Then it tags the commit
 #                with the version, publishes the GitHub release with the
 #                archives and deps.json (each platform's fingerprint, which
-#                the next release compares against), and pushes the commit to
+#                the next release compares against), its notes what every
+#                pull request merged since the last release said
+#                (scripts/release_notes.py), and pushes the commit to
 #                main, last, so main never names archives that aren't up yet.
 #                Main and the tag then build from the same archives. A version
 #                already released is released again: its release and tag are
@@ -45,6 +47,8 @@ on:
 
 permissions:
   contents: write
+  # The release's notes are read from the pull requests it holds.
+  pull-requests: read
 
 env:
   TAG: ${{ inputs.version }}
@@ -167,6 +171,12 @@ jobs:
           print(", ".join(f"{t['name']} <- {t['url'].rsplit('/', 1)[1]}" for t in binaries))
           EOF
           rm manifest.json
+      # Before anything is replaced or published: a release is not made
+      # with notes that could not be written.
+      - name: Release notes
+        run: |
+          python3 scripts/release_notes.py "$TAG" --head "$GITHUB_SHA" > notes.md
+          cat notes.md
       - name: Tag and publish
         run: |
           # Main as the run found it: the release commit goes on top of it,
@@ -183,7 +193,7 @@ jobs:
           # A draft until every archive is up, so nobody resolves a release
           # that is missing one.
           gh release create "$TAG" dist/*.zip dist/deps.json --verify-tag --draft --title "$TAG" \
-            --notes "libvlc for every platform VideoLAN ships it for, repackaged from VideoLAN's own builds; SwiftPM downloads the one it builds for."
+            --notes-file notes.md
           gh release edit "$TAG" --draft=false
           # Main builds from this release from now on. Refused if main moved
           # during the run: run the release again on the new main.
